@@ -1,7 +1,7 @@
-const API_URL = 'http://localhost:3000';
+//const API_URL = 'http://localhost:3000';
 
 // TODO Décommenter pour l'exercice 5 (n'oubliez pas de commenter la ligne au dessus)
-//const API_URL = window.location.origin;
+const API_URL = window.location.origin;
 
 
 let token = localStorage.getItem('token');

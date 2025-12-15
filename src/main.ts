@@ -30,10 +30,10 @@ async function bootstrap() {
   const port = process.env.PORT ?? 3000;
 
   // Commenter pour l'exercice 5 : duels entre étudiants
-  await app.listen(port);
+  //await app.listen(port);
 
   // Décommenter pour l'exercice 5 : duels entre étudiants
-  //await app.listen(port, '0.0.0.0');
+  await app.listen(port, '0.0.0.0');
   
 }
 bootstrap();

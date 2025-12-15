@@ -21,7 +21,12 @@ export class DuelsService {
    * @returns true si A gagne contre B
    */
   private winsAgainst(actionA: DuelAction, actionB: DuelAction): boolean {
-    // TODO Exercie 1.1
+    const rules = {
+      attack: 'dodge', // ATTACK bat DODGE
+      dodge: 'defend', // DODGE bat DEFEND
+      defend: 'attack', // DEFEND bat ATTACK
+    };
+    return rules[actionA] === actionB;
   }
 
 
@@ -32,7 +37,26 @@ export class DuelsService {
    * @returns Le duel créé
    */
   async challenge(challengerId: number, targetId: number): Promise<Duel> {
-    // TODO Exercice 1.2
+    // 1. Vérifier que les deux joueurs existent
+    const challenger = await this.playersService.findOne(challengerId);
+    const target = await this.playersService.findOne(targetId);
+
+    // 2. Vérifier qu'il s'agit de 2 joueurs différents
+    if (challengerId === targetId) {
+      throw new BadRequestException('Un joueur ne peut pas se défier lui-même');
+    }
+
+    // 3. Créer le duel avec le DuelRepository
+    const duel = this.duelsRepository.create({
+      challengerId,
+      targetId,
+      challengerAction: null,
+      targetAction: null,
+      status: DuelStatus.PENDING,
+    });
+
+    // 4. Sauvegarder et retourner ce duel
+    return this.duelsRepository.save(duel);
   }
 
   /**
@@ -41,7 +65,54 @@ export class DuelsService {
    * @returns Le résultat du duel
    */
   private async resolveDuel(duel: Duel): Promise<any> {
-    // TODO Exercice 1.3
+    // 1. Récupérer les actions des 2 joueurs
+    const { challengerAction, targetAction } = duel;
+
+    // 2. Déterminer le gagnant
+    let winnerId: number | null = null;
+    let winnerUsername: string | null = null;
+    let result = '';
+    if (challengerAction && targetAction) {
+      if (challengerAction === targetAction) {
+        result = 'Égalité';
+      } else if (this.winsAgainst(challengerAction, targetAction)) {
+        winnerId = duel.challengerId;
+        winnerUsername = duel.challenger?.username || null;
+        result = 'Le challenger remporte le duel !';
+      } else if (this.winsAgainst(targetAction, challengerAction)) {
+        winnerId = duel.targetId;
+        winnerUsername = duel.target?.username || null;
+        result = 'Le défenseur remporte le duel !';
+      }
+    }
+
+    // 3. Mettre à jour le duel avec le vainqueur et son statut qui devient COMPLETED
+    duel.status = DuelStatus.COMPLETED;
+    duel.winnerId = winnerId;
+
+    // 4. Sauvegarder le duel
+    await this.duelsRepository.save(duel);
+
+    // 5. Points par défaut (le bonus sera appliqué par l'interceptor)
+    let pointsEarned = 1;
+
+    // 6. Mettre à jour les stats si il y a un gagnant
+    if (winnerId) {
+      await this.updatePlayerStats(duel.id, pointsEarned);
+    }
+
+    // 7. Retourner les informations nécessaires
+    return {
+      duelId: duel.id,
+      winnerId,
+      winnerUsername,
+      challengerAction,
+      targetAction,
+      result,
+      bonusApplied: duel.bonusApplied || false,
+      bonusMessage: duel.bonusMessage || null,
+      pointsEarned,
+    };
   }
 
   /**
@@ -52,7 +123,51 @@ export class DuelsService {
    * @returns Le résultat du duel (si les deux ont joué) ou le duel en attente
    */
   async play(duelId: number, playerId: number, playActionDto: PlayActionDto): Promise<any> {
-    // TODO Exercice 1.4
+    // 1. Récupérer le duel avec le duelsRepository
+    const duel = await this.duelsRepository.findOne({ where: { id: duelId } });
+
+    // 2. Vérifier que ce duel existe
+    if (!duel) {
+      throw new NotFoundException('Duel non trouvé');
+    }
+
+    // 3. S'assurer que le joueur fait partie du duel
+    if (duel.challengerId !== playerId && duel.targetId !== playerId) {
+      throw new BadRequestException('Ce joueur ne fait pas partie de ce duel');
+    }
+
+    // 4. Vérifier si le duel est déjà terminé
+    if (duel.status === 'completed') {
+      throw new BadRequestException('Le duel est déjà terminé');
+    }
+
+    // 5. Vérifier si le joueur a déjà joué
+    if ((duel.challengerId === playerId && duel.challengerAction) ||
+        (duel.targetId === playerId && duel.targetAction)) {
+      throw new BadRequestException('Ce joueur a déjà joué');
+    }
+
+    // 6. Enregistrer l'action du joueur
+    if (duel.challengerId === playerId) {
+      duel.challengerAction = playActionDto.action;
+    } else if (duel.targetId === playerId) {
+      duel.targetAction = playActionDto.action;
+    }
+
+    // 7. Sauvegarder le duel
+    await this.duelsRepository.save(duel);
+
+    // 8. Si les 2 joueurs du duel ont joué, alors on peut résoudre le duel
+    if (duel.challengerAction && duel.targetAction) {
+      return this.resolveDuel(duel);
+    }
+
+    // Sinon on retourne un message d'attente
+    return {
+      duelId: duel.id,
+      message: "Action enregistrée. En attente de l'adversaire...",
+      status: 'pending',
+    };
   }
 
   
@@ -62,7 +177,15 @@ export class DuelsService {
    * @param pointsEarned - Points gagnés par le vainqueur
    */
   async updatePlayerStats(duelId: number, pointsEarned: number): Promise<void> {
-    // TODO Exercice 1.5
+    // Récupérer le duel avec les infos de gagnant/perdant
+    const duel = await this.duelsRepository.findOne({ where: { id: duelId } });
+    if (!duel) return;
+    if (!duel.winnerId) return;
+    // Gagnant
+    await this.playersService.updateStats(duel.winnerId, true, pointsEarned);
+    // Perdant
+    const loserId = duel.challengerId === duel.winnerId ? duel.targetId : duel.challengerId;
+    await this.playersService.updateStats(loserId, false, 0);
   }
 
   /**

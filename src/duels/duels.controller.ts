@@ -19,9 +19,10 @@ import { DuelResponseDto } from './dto/duel-response.dto';
 
 @Controller('duels')
 @UseGuards(AuthGuard)
+
 export class DuelsController {
-  //TODO Exercice 0
-  constructor() {}
+  // Injection du service DuelsService
+  constructor(private readonly duelsService: DuelsService) {}
 
   /**
    * Récupérer un duel spécifique
@@ -30,7 +31,8 @@ export class DuelsController {
    */
   @Get(':duelId')
   async getDuel(@Param('duelId', ParseIntPipe) duelId: number): Promise<DuelResponseDto> {
-    // TODO Exercice 0
+    const duel = await this.duelsService.findOne(duelId);
+    return this.toDuelResponseDto(duel);
   }
 
   /**
@@ -41,12 +43,18 @@ export class DuelsController {
    * @returns Le résultat du duel ou le duel en attente
    */
   @Post(':duelId/play')
+  @UseInterceptors(BonusInterceptor)
   async play(
     @CurrentUser() user: any,
     @Param('duelId', ParseIntPipe) duelId: number,
     @Body() playActionDto: PlayActionDto,
   ): Promise<any> {
-    // TODO Exercice 5
+    // user.sub contient l'id du joueur (JWT)
+    const result = await this.duelsService.play(duelId, user.sub, playActionDto);
+    if (result && result.winnerId && typeof result.pointsEarned === 'number') {
+      await this.duelsService.updatePlayerStats(result.duelId, result.pointsEarned);
+    }
+    return result;
   }
 
   /**
